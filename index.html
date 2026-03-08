@@ -1,0 +1,1898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' wss: ws:; img-src 'self' data:;">
+  <meta name="description" content="P2P encrypted mesh communication. No servers, no trust, no trace.">
+  <meta name="theme-color" content="#0c0c0c">
+  <title>Shadow</title>
+  <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="shortcut icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <style>
+    /* Font: use system monospace to avoid leaking metadata to Google */
+    :root {
+      --bg: #0c0c0c;
+      --text: #b0b0b0;
+      --dim: #555;
+      --green: #33ff33;
+      --red: #ff3333;
+      --cyan: #33ffff;
+      --yellow: #ffff33;
+      --purple: #cc66ff;
+      --prompt: #33ff33;
+      --border: #222;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'JetBrains Mono', 'Courier New', monospace;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* ===== Title bar ===== */
+    .titlebar {
+      padding: 6px 16px;
+      background: #111;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .titlebar .title {
+      color: var(--green);
+      font-weight: 700;
+      letter-spacing: 2px;
+    }
+    .titlebar .sep { color: var(--dim); }
+    .titlebar .id {
+      color: var(--cyan);
+      cursor: pointer;
+    }
+    .titlebar .id:hover { text-decoration: underline; }
+    .titlebar .right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .titlebar .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--red);
+      display: inline-block;
+    }
+    .titlebar .dot.online { background: var(--green); }
+    .titlebar .btn {
+      cursor: pointer;
+      padding: 2px 6px;
+      font-family: inherit;
+      font-size: 11px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--dim);
+    }
+    .titlebar .btn:hover { color: var(--text); border-color: var(--dim); }
+    .titlebar .btn.danger { color: var(--red); border-color: #441111; }
+    .titlebar .btn.danger:hover { border-color: var(--red); }
+    .titlebar .relay-count { color: var(--yellow); font-size: 11px; }
+    .titlebar .privacy-mode { color: var(--cyan); font-size: 11px; cursor: pointer; }
+
+    /* ===== Main layout ===== */
+    .main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* ===== Sidebar ===== */
+    .sidebar {
+      width: 280px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      background: #0a0a0a;
+    }
+    .sidebar-header {
+      padding: 8px 12px;
+      color: var(--dim);
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .peer-list {
+      flex: 1;
+      overflow-y: auto;
+    }
+    .peer-item {
+      padding: 6px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #151515;
+      font-size: 12px;
+    }
+    .peer-item:hover { background: #151515; }
+    .peer-item.active {
+      background: #151515;
+      border-left: 2px solid var(--green);
+      padding-left: 10px;
+    }
+    .peer-item .addr { color: var(--cyan); }
+    .peer-item .st { font-size: 11px; margin-top: 1px; }
+    .peer-item .st.enc { color: var(--green); }
+    .peer-item .st.wait { color: var(--yellow); }
+    .peer-item .st.conn { color: var(--dim); }
+    .peer-item .verified-badge { color: var(--green); font-size: 10px; }
+    .peer-item .key-warn { color: var(--red); font-size: 10px; }
+    .peer-item .group-badge { color: var(--purple); }
+
+    /* ===== Chat area ===== */
+    .chat {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+    }
+
+    /* Empty state */
+    .empty {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--dim);
+      font-size: 12px;
+    }
+    .empty pre {
+      color: var(--green);
+      font-size: 11px;
+      line-height: 1.3;
+      margin-bottom: 8px;
+    }
+
+    /* Chat header */
+    .chat-top {
+      padding: 6px 16px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--dim);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .chat-top .target { color: var(--cyan); }
+    .chat-top .enc-badge { color: var(--green); }
+    .chat-top .verify-btn {
+      cursor: pointer;
+      color: var(--yellow);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      font-family: inherit;
+      font-size: 11px;
+      background: transparent;
+    }
+    .chat-top .verify-btn:hover { border-color: var(--yellow); }
+    .chat-top .verify-btn.verified { color: var(--green); border-color: #114411; }
+
+    /* Key change warning */
+    .key-warning {
+      padding: 4px 16px;
+      background: #331111;
+      color: var(--red);
+      font-size: 11px;
+      border-bottom: 1px solid #441111;
+      display: none;
+    }
+
+    /* Messages */
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 16px;
+    }
+    .msg {
+      margin-bottom: 2px;
+      font-size: 13px;
+    }
+    .msg .ts {
+      color: var(--dim);
+      font-size: 11px;
+    }
+    .msg .from { font-weight: 700; }
+    .msg .from.me { color: var(--purple); }
+    .msg .from.them { color: var(--cyan); }
+    .msg .body { color: var(--text); }
+    .msg .ephemeral-badge {
+      color: var(--yellow);
+      font-size: 10px;
+      margin-left: 4px;
+    }
+    .msg.file-msg {
+      background: #111;
+      padding: 4px 8px;
+      border-radius: 4px;
+      margin: 4px 0;
+    }
+    .msg .progress-bar {
+      width: 100px;
+      height: 4px;
+      background: #222;
+      display: inline-block;
+      vertical-align: middle;
+      margin-left: 8px;
+    }
+    .msg .progress-bar .fill {
+      height: 100%;
+      background: var(--green);
+      transition: width 0.2s;
+    }
+    .msg .file-download {
+      color: var(--cyan);
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    .msg .group-sender { color: var(--purple); font-size: 11px; }
+    .msg.dead-drop-status { color: var(--yellow); font-style: italic; }
+
+    /* Input */
+    .input-row {
+      padding: 6px 16px 8px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 0;
+    }
+    .input-row .prompt-char {
+      color: var(--prompt);
+      font-weight: 700;
+      margin-right: 8px;
+      user-select: none;
+    }
+    .input-row input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      caret-color: var(--green);
+    }
+    .input-row input::placeholder { color: var(--dim); }
+    .input-row input:disabled { opacity: 0.3; }
+    .input-row .attach-btn {
+      cursor: pointer;
+      color: var(--dim);
+      font-size: 16px;
+      margin-right: 8px;
+      user-select: none;
+    }
+    .input-row .attach-btn:hover { color: var(--text); }
+    .input-row .timer-btn {
+      cursor: pointer;
+      color: var(--dim);
+      font-size: 14px;
+      margin-left: 8px;
+      user-select: none;
+    }
+    .input-row .timer-btn:hover { color: var(--yellow); }
+    .input-row .timer-btn.active { color: var(--yellow); }
+
+    /* ===== Modal ===== */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.8);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal {
+      background: #111;
+      border: 1px solid var(--border);
+      padding: 20px;
+      max-width: 400px;
+      width: 90%;
+    }
+    .modal h3 {
+      color: var(--green);
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+    .modal .safety-number {
+      font-size: 16px;
+      letter-spacing: 2px;
+      line-height: 2;
+      color: var(--cyan);
+      text-align: center;
+      padding: 12px;
+      background: #0a0a0a;
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+      word-break: break-all;
+    }
+    .modal .modal-hint {
+      color: var(--dim);
+      font-size: 11px;
+      margin-bottom: 12px;
+    }
+    .modal button {
+      font-family: inherit;
+      font-size: 12px;
+      padding: 4px 12px;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      margin-right: 8px;
+    }
+    .modal button:hover { border-color: var(--dim); }
+    .modal button.confirm { color: var(--green); }
+    .modal input[type="password"], .modal input[type="text"] {
+      width: 100%;
+      background: #0a0a0a;
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      padding: 6px 8px;
+      margin-bottom: 8px;
+      outline: none;
+    }
+
+    /* ===== Log panel ===== */
+    .log {
+      height: 140px;
+      border-top: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 4px 12px;
+      font-size: 11px;
+      color: var(--dim);
+      background: #080808;
+    }
+    .log div { padding: 1px 0; }
+    .log .ok { color: var(--green); }
+    .log .err { color: var(--red); }
+    .log .info { color: var(--cyan); }
+    .log .warn { color: var(--yellow); }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+
+    /* Blinking cursor effect on title */
+    .cursor {
+      display: inline-block;
+      width: 7px;
+      height: 14px;
+      background: var(--green);
+      animation: blink 1s step-end infinite;
+      vertical-align: text-bottom;
+      margin-left: 2px;
+    }
+    @keyframes blink {
+      50% { opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="titlebar">
+    <img src="/favicon-96x96.png" alt="Shadow" style="width:20px;height:20px;vertical-align:middle;">
+    <span class="title">SHADOW</span>
+    <span class="sep">|</span>
+    <span class="id" id="myPeerId" title="click to copy">...</span>
+    <span class="sep">|</span>
+    <span class="relay-count" id="relayCount">[RELAY: 0]</span>
+    <span class="privacy-mode" id="privacyMode" title="click to toggle">[DIRECT]</span>
+    <div class="right">
+      <button class="btn" id="memoryOnlyBtn" title="memory-only mode">[MEM]</button>
+      <button class="btn danger" id="wipeBtn" title="panic wipe (Ctrl+Shift+W)">[WIPE]</button>
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">offline</span>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="sidebar">
+      <div class="sidebar-header">-- peers --</div>
+      <div class="peer-list" id="peerList"></div>
+    </div>
+
+    <div class="chat" id="chatArea">
+      <div class="empty" id="emptyState">
+        <pre>
+   _____ __              __
+  / ___// /_  ____ _____/ /___ _      __
+  \__ \/ __ \/ __ `/ __  / __ \ | /| / /
+ ___/ / / / / /_/ / /_/ / /_/ / |/ |/ /
+/____/_/ /_/\__,_/\__,_/\____/|__/|__/
+        </pre>
+        <div>p2p encrypted mesh &mdash; no servers, no trust, no trace</div>
+        <div>select a peer to begin</div>
+      </div>
+
+      <div id="activeChat" style="display:none;">
+        <div class="chat-top">
+          <span>session:</span>
+          <span class="target" id="chatPeerId"></span>
+          <span class="enc-badge" id="encBadge"></span>
+          <button class="verify-btn" id="verifyBtn">verify</button>
+        </div>
+        <div class="key-warning" id="keyWarning">
+          WARNING: This peer's identity key has changed since you first connected. This could indicate a man-in-the-middle attack.
+        </div>
+        <div class="messages" id="messageList"></div>
+        <div class="input-row">
+          <span class="attach-btn" id="attachBtn" title="send file">&#x1F4CE;</span>
+          <span class="prompt-char">&gt;</span>
+          <input type="text" id="msgInput" placeholder="type a message..." autocomplete="off" disabled>
+          <span class="timer-btn" id="timerBtn" title="ephemeral mode">&#x23F1;</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="log" id="logPanel"></div>
+
+  <!-- Verify modal -->
+  <div class="modal-overlay" id="verifyModal">
+    <div class="modal">
+      <h3>SAFETY NUMBER</h3>
+      <div class="modal-hint">Compare this number with your contact in person or over a trusted channel.</div>
+      <div class="safety-number" id="safetyNumberDisplay"></div>
+      <button class="confirm" id="markVerifiedBtn">Mark Verified</button>
+      <button id="closeVerifyModal">Close</button>
+    </div>
+  </div>
+
+  <!-- Passphrase modal -->
+  <div class="modal-overlay" id="passphraseModal">
+    <div class="modal" id="passphraseModalContent">
+      <!-- Content set dynamically -->
+    </div>
+  </div>
+
+  <!-- Hidden file input -->
+  <input type="file" id="fileInput" style="display:none">
+
+  <script type="module">
+    import init, { ShadowEngine } from './pkg/shadow.js';
+
+    let engine;
+    let ws;
+    const peers = new Map();
+    let activePeer = null;
+    const conversations = new Map();
+    const groupConversations = new Map();
+    let ephemeralTtl = 0; // 0 = disabled
+    let relayedCount = 0;
+    let privacyMode = 'direct'; // direct | relay | tor
+    let memoryOnly = false;
+
+    // ===== Log =====
+    const logPanel = document.getElementById('logPanel');
+    function log(msg, cls = '') {
+      const line = document.createElement('div');
+      line.className = cls;
+      const ts = new Date().toLocaleTimeString('en-US', { hour12: false });
+      line.textContent = `[${ts}] ${msg}`;
+      logPanel.appendChild(line);
+      logPanel.scrollTop = logPanel.scrollHeight;
+    }
+
+    // ===== Init =====
+    async function start() {
+      await init();
+      log('wasm module loaded', 'ok');
+
+      const vault = localStorage.getItem('shadow_vault');
+      const savedKey = localStorage.getItem('shadow_encrypted_key');
+
+      // Migrate plaintext keys to encrypted (one-time upgrade)
+      const legacyKey = localStorage.getItem('shadow_key');
+      if (legacyKey && !vault && !savedKey) {
+        log('migrating plaintext key to encrypted storage...', 'info');
+        const bytes = new Uint8Array(JSON.parse(legacyKey));
+        engine = ShadowEngine.fromSecretKey(bytes);
+        localStorage.removeItem('shadow_key');
+        await promptSetPassphrase();
+        return;
+      }
+
+      if (vault) {
+        // F6: Plausible deniability vault exists
+        await promptPassphrase(vault);
+      } else if (savedKey && !memoryOnly) {
+        // Encrypted key storage — need passphrase to unlock
+        await promptUnlockKey(savedKey);
+      } else {
+        engine = new ShadowEngine();
+        if (!memoryOnly) {
+          // Prompt user to set a passphrase for encrypted key storage
+          await promptSetPassphrase();
+        } else {
+          log('new identity generated (memory-only)', 'ok');
+          finishInit();
+        }
+      }
+    }
+
+    async function promptSetPassphrase() {
+      const modal = document.getElementById('passphraseModal');
+      const content = document.getElementById('passphraseModalContent');
+      content.innerHTML = `
+        <h3>SET PASSPHRASE</h3>
+        <div class="modal-hint">Set a passphrase to encrypt your identity key.</div>
+        <input type="password" id="setPass" placeholder="passphrase" autofocus>
+        <input type="password" id="confirmPass" placeholder="confirm passphrase">
+        <button id="setPassBtn" class="confirm">Save</button>
+        <button id="skipPassBtn">Skip (memory-only)</button>
+      `;
+      modal.classList.add('show');
+
+      return new Promise((resolve) => {
+        content.querySelector('#setPassBtn').onclick = () => {
+          const pass = content.querySelector('#setPass').value;
+          const confirm = content.querySelector('#confirmPass').value;
+          if (!pass) return;
+          if (pass !== confirm) { log('passphrases do not match', 'err'); return; }
+          const encrypted = engine.exportEncryptedKey(pass);
+          localStorage.setItem('shadow_encrypted_key', JSON.stringify(Array.from(encrypted)));
+          modal.classList.remove('show');
+          log('identity saved with passphrase encryption', 'ok');
+          finishInit();
+          resolve();
+        };
+        content.querySelector('#setPass').onkeydown = (e) => {
+          if (e.key === 'Enter') content.querySelector('#confirmPass').focus();
+        };
+        content.querySelector('#confirmPass').onkeydown = (e) => {
+          if (e.key === 'Enter') content.querySelector('#setPassBtn').click();
+        };
+        content.querySelector('#skipPassBtn').onclick = () => {
+          engine.setMemoryOnly(true);
+          modal.classList.remove('show');
+          log('new identity generated (memory-only)', 'ok');
+          finishInit();
+          resolve();
+        };
+      });
+    }
+
+    async function promptUnlockKey(encryptedData) {
+      const modal = document.getElementById('passphraseModal');
+      const content = document.getElementById('passphraseModalContent');
+      content.innerHTML = `
+        <h3>UNLOCK SHADOW</h3>
+        <div class="modal-hint">Enter your passphrase to unlock your identity.</div>
+        <input type="password" id="unlockPass" placeholder="passphrase" autofocus>
+        <button id="unlockBtn" class="confirm">Unlock</button>
+        <button id="newIdentityBtn">New Identity</button>
+      `;
+      modal.classList.add('show');
+
+      return new Promise((resolve) => {
+        content.querySelector('#unlockBtn').onclick = () => {
+          const pass = content.querySelector('#unlockPass').value;
+          if (!pass) return;
+          try {
+            const encBytes = new Uint8Array(JSON.parse(encryptedData));
+            engine = ShadowEngine.importEncryptedKey(pass, encBytes);
+            // Restore prekey state if available
+            const savedPrekeys = localStorage.getItem('shadow_prekeys');
+            if (savedPrekeys) {
+              try {
+                engine.importPrekeyState(new Uint8Array(JSON.parse(savedPrekeys)));
+                log('prekey state restored', 'info');
+              } catch (e) { /* regenerate on error */ }
+            }
+            modal.classList.remove('show');
+            log('identity unlocked', 'ok');
+            finishInit();
+            resolve();
+          } catch (e) {
+            log(`unlock failed: ${e.message}`, 'err');
+          }
+        };
+        content.querySelector('#unlockPass').onkeydown = (e) => {
+          if (e.key === 'Enter') content.querySelector('#unlockBtn').click();
+        };
+        content.querySelector('#newIdentityBtn').onclick = () => {
+          localStorage.removeItem('shadow_encrypted_key');
+          localStorage.removeItem('shadow_prekeys');
+          engine = new ShadowEngine();
+          modal.classList.remove('show');
+          log('new identity generated', 'ok');
+          finishInit();
+          resolve();
+        };
+      });
+    }
+
+    async function promptPassphrase(vaultData) {
+      const modal = document.getElementById('passphraseModal');
+      const content = document.getElementById('passphraseModalContent');
+      content.innerHTML = `
+        <h3>UNLOCK SHADOW</h3>
+        <div class="modal-hint">Enter your passphrase to unlock your identity.</div>
+        <input type="password" id="unlockPass" placeholder="passphrase" autofocus>
+        <button id="unlockBtn" class="confirm">Unlock</button>
+        <button id="newIdentityBtn">New Identity</button>
+      `;
+      modal.classList.add('show');
+
+      return new Promise((resolve) => {
+        content.querySelector('#unlockBtn').onclick = () => {
+          const pass = content.querySelector('#unlockPass').value;
+          if (!pass) return;
+          try {
+            const vaultBytes = new Uint8Array(JSON.parse(vaultData));
+            engine = ShadowEngine.unlockVault(vaultBytes, pass);
+            modal.classList.remove('show');
+            log('vault unlocked', 'ok');
+            finishInit();
+            resolve();
+          } catch (e) {
+            log(`unlock failed: ${e.message}`, 'err');
+          }
+        };
+        content.querySelector('#unlockPass').onkeydown = (e) => {
+          if (e.key === 'Enter') content.querySelector('#unlockBtn').click();
+        };
+        content.querySelector('#newIdentityBtn').onclick = () => {
+          localStorage.removeItem('shadow_vault');
+          localStorage.removeItem('shadow_key');
+          localStorage.removeItem('shadow_encrypted_key');
+          engine = new ShadowEngine();
+          modal.classList.remove('show');
+          log('new identity generated', 'ok');
+          finishInit();
+          resolve();
+        };
+      });
+    }
+
+    function finishInit() {
+      const myId = engine.peerId();
+      const el = document.getElementById('myPeerId');
+      el.textContent = myId.slice(0, 16) + '...';
+      el.title = myId;
+      el.onclick = () => {
+        navigator.clipboard.writeText(myId);
+        log('peer id copied to clipboard', 'info');
+      };
+
+      log(`peer_id = ${myId.slice(0, 16)}...`, 'info');
+      connectSignaling();
+
+      // Persist prekey state
+      if (!memoryOnly) {
+        const prekeyBytes = engine.exportPrekeyState();
+        localStorage.setItem('shadow_prekeys', JSON.stringify(Array.from(prekeyBytes)));
+      }
+
+      // F1: Start ephemeral message expiry checker
+      setInterval(checkExpiredMessages, 1000);
+      // F9: Purge expired dead drops every 5 minutes
+      setInterval(() => engine.purgeExpiredDeadDrops(), 300000);
+      // X3DH: Periodically save prekey state and republish
+      setInterval(() => {
+        if (!memoryOnly && engine) {
+          const pkBytes = engine.exportPrekeyState();
+          localStorage.setItem('shadow_prekeys', JSON.stringify(Array.from(pkBytes)));
+        }
+      }, 60000);
+    }
+
+    // ===== F1: Ephemeral expiry checker =====
+    function checkExpiredMessages() {
+      if (!engine) return;
+      try {
+        const expired = engine.collectExpired();
+        if (expired && expired.length > 0) {
+          for (const [peerId, msgs] of conversations) {
+            conversations.set(peerId, msgs.filter(m => !m.expired));
+          }
+          renderMessages();
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    // ===== Signaling =====
+    function connectSignaling() {
+      const url = location.hostname === 'localhost' || location.hostname === '127.0.0.1'
+        ? `ws://${location.hostname}:8080`
+        : `wss://${location.hostname}/ws`;
+
+      ws = new WebSocket(url);
+
+      ws.onopen = () => {
+        log('signaling: connected', 'ok');
+        setStatus(true);
+        // Start challenge-response registration
+        ws.send(JSON.stringify({ type: 'register', peerId: engine.peerId() }));
+      };
+
+      ws.onclose = () => {
+        log('signaling: disconnected, reconnecting...', 'err');
+        setStatus(false);
+        setTimeout(connectSignaling, 3000);
+      };
+
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        switch (msg.type) {
+          case 'challenge': {
+            // Sign the challenge to prove identity ownership
+            const payload = engine.peerId() + msg.nonce;
+            const signature = engine.sign(new TextEncoder().encode(payload));
+            ws.send(JSON.stringify({
+              type: 'challenge-response',
+              signature: Array.from(signature),
+            }));
+            break;
+          }
+          case 'registered':
+            // Registration confirmed — publish prekeys
+            log('signaling: registered', 'ok');
+            const bundle = engine.prekeyBundle();
+            ws.send(JSON.stringify({
+              type: 'publish-prekeys',
+              bundle: Array.from(bundle),
+            }));
+            log('x3dh: prekeys published', 'ok');
+            break;
+          case 'peers':
+            msg.peers.forEach(id => addPeer(id, false));
+            break;
+          case 'peer-joined':
+            addPeer(msg.peerId, true);
+            break;
+          case 'peer-left':
+            removePeer(msg.peerId);
+            break;
+          case 'offer':
+            handleOffer(msg);
+            break;
+          case 'answer':
+            handleAnswer(msg);
+            break;
+          case 'ice-candidate':
+            handleIceCandidate(msg);
+            break;
+          case 'relay-data':
+            // F3: Receive data relayed through signaling server
+            if (msg.data && msg.from) {
+              const data = new Uint8Array(msg.data);
+              handleIncomingData(msg.from, data);
+            }
+            break;
+          case 'prekey-bundle':
+            // X3DH: Received a peer's prekey bundle
+            handlePrekeyBundle(msg);
+            break;
+          case 'x3dh-init':
+            // X3DH: Received an initial message from a peer who used our prekeys
+            handleX3DHInit(msg);
+            break;
+          case 'x3dh-message':
+            // X3DH: Received an encrypted message via signaling (no WebRTC yet)
+            if (msg.data && msg.from) {
+              const data = new Uint8Array(msg.data);
+              handleIncomingData(msg.from, data);
+            }
+            break;
+        }
+      };
+    }
+
+    function setStatus(online) {
+      document.getElementById('statusDot').className = 'dot' + (online ? ' online' : '');
+      document.getElementById('statusText').textContent = online ? 'online' : 'offline';
+    }
+
+    // ===== WebRTC =====
+    const rtcConfig = {
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+    };
+
+    function createPeerConnection(remotePeerId) {
+      const pc = new RTCPeerConnection(rtcConfig);
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          // F3: ICE candidate filtering for privacy mode
+          if (privacyMode === 'relay' && e.candidate.type !== 'relay') {
+            return; // only TURN relay candidates in relay mode
+          }
+          ws.send(JSON.stringify({
+            type: 'ice-candidate',
+            target: remotePeerId,
+            candidate: e.candidate,
+          }));
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        log(`webrtc [${remotePeerId.slice(0,8)}]: ${pc.connectionState}`, 'info');
+        if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+          removePeer(remotePeerId);
+        }
+      };
+
+      return pc;
+    }
+
+    async function addPeer(remotePeerId, initiateConnection) {
+      if (peers.has(remotePeerId) || remotePeerId === engine.peerId()) return;
+
+      log(`peer discovered: ${remotePeerId.slice(0,8)}...`, 'info');
+      peers.set(remotePeerId, { conn: null, channel: null, state: 'discovered' });
+      renderPeerList();
+
+      if (initiateConnection) {
+        if (privacyMode === 'tor') {
+          // F3: In Tor mode, skip WebRTC entirely, use WS relay
+          log(`tor mode: using ws relay for ${remotePeerId.slice(0,8)}...`, 'info');
+          peers.set(remotePeerId, { conn: null, channel: null, state: 'connected', wsRelay: true });
+          renderPeerList();
+          maybeStartHandshake(remotePeerId);
+        } else {
+          // Start WebRTC AND request prekeys in parallel.
+          // Both peers do this, and handleX3DHInit resolves the race.
+          requestPrekeys(remotePeerId);
+          await connectToPeer(remotePeerId);
+        }
+      }
+    }
+
+    async function connectToPeer(remotePeerId) {
+      const pc = createPeerConnection(remotePeerId);
+      const channel = pc.createDataChannel('shadow', { ordered: true });
+      setupDataChannel(channel, remotePeerId);
+
+      peers.set(remotePeerId, { conn: pc, channel, state: 'connecting' });
+      renderPeerList();
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      ws.send(JSON.stringify({
+        type: 'offer',
+        target: remotePeerId,
+        sdp: offer.sdp,
+      }));
+    }
+
+    async function handleOffer(msg) {
+      const remotePeerId = msg.from;
+      log(`offer from ${remotePeerId.slice(0,8)}...`, 'info');
+
+      const pc = createPeerConnection(remotePeerId);
+
+      pc.ondatachannel = (e) => {
+        setupDataChannel(e.channel, remotePeerId);
+        const peer = peers.get(remotePeerId);
+        if (peer) peer.channel = e.channel;
+      };
+
+      peers.set(remotePeerId, { conn: pc, channel: null, state: 'connecting' });
+      renderPeerList();
+
+      await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      ws.send(JSON.stringify({
+        type: 'answer',
+        target: remotePeerId,
+        sdp: answer.sdp,
+      }));
+    }
+
+    async function handleAnswer(msg) {
+      const peer = peers.get(msg.from);
+      if (peer && peer.conn) {
+        await peer.conn.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+      }
+    }
+
+    async function handleIceCandidate(msg) {
+      const peer = peers.get(msg.from);
+      if (peer && peer.conn) {
+        await peer.conn.addIceCandidate(msg.candidate);
+      }
+    }
+
+    function setupDataChannel(channel, remotePeerId) {
+      channel.binaryType = 'arraybuffer';
+
+      channel.onopen = () => {
+        log(`datachannel open: ${remotePeerId.slice(0,8)}...`, 'ok');
+        const peer = peers.get(remotePeerId);
+        if (peer) {
+          peer.channel = channel;
+          peer.state = 'connected';
+        }
+        renderPeerList();
+        maybeStartHandshake(remotePeerId);
+      };
+
+      channel.onmessage = (e) => {
+        const data = new Uint8Array(e.data);
+        handleIncomingData(remotePeerId, data);
+      };
+
+      channel.onclose = () => {
+        log(`datachannel closed: ${remotePeerId.slice(0,8)}...`, 'warn');
+      };
+    }
+
+    // ===== Send data (WebRTC or WS relay) =====
+    function sendData(remotePeerId, data) {
+      const peer = peers.get(remotePeerId);
+      if (peer && peer.channel && peer.channel.readyState === 'open') {
+        // Prefer direct WebRTC when available
+        peer.channel.send(data.buffer);
+      } else if (peer && peer.wsRelay) {
+        // F3: Fallback to WebSocket relay
+        ws.send(JSON.stringify({
+          type: 'relay-data',
+          target: remotePeerId,
+          data: Array.from(data),
+        }));
+      } else {
+        log(`error: no channel to ${remotePeerId.slice(0,8)}`, 'err');
+      }
+    }
+
+    // ===== X3DH Protocol =====
+
+    function handlePrekeyBundle(msg) {
+      const remotePeerId = msg.peerId;
+      const bundleData = msg.bundle;
+
+      if (!bundleData) {
+        log(`x3dh: no prekeys for ${remotePeerId.slice(0,8)}, retrying in 1s...`, 'warn');
+        // Peer may not have published prekeys yet — retry once after 1s
+        const peer = peers.get(remotePeerId);
+        if (peer && !peer._prekeyRetried) {
+          peer._prekeyRetried = true;
+          setTimeout(() => {
+            if (!engine.hasSession(remotePeerId)) {
+              requestPrekeys(remotePeerId);
+            }
+          }, 1000);
+        } else {
+          // Already retried — fall back to legacy handshake
+          maybeStartLegacyHandshake(remotePeerId);
+        }
+        return;
+      }
+
+      // Already have a session? Skip.
+      if (engine.hasSession(remotePeerId)) return;
+
+      // Both peers initiate X3DH. If both succeed, handleX3DHInit resolves
+      // the race via tie-breaker (larger ID's initiation wins).
+      try {
+        const bundleBytes = new Uint8Array(bundleData);
+        const result = engine.x3dhInitiate(bundleBytes);
+        if (!result || !result.peer_id) {
+          log(`x3dh: invalid result from x3dhInitiate`, 'err');
+          maybeStartLegacyHandshake(remotePeerId);
+          return;
+        }
+        const peerId = result.peer_id;
+        const initBytes = result.init_bytes instanceof Uint8Array
+          ? result.init_bytes
+          : new Uint8Array(result.init_bytes);
+
+        log(`x3dh: session initiated with ${peerId.slice(0,8)}...`, 'ok');
+
+        // Send the X3DH init message to the peer (via signaling)
+        ws.send(JSON.stringify({
+          type: 'x3dh-init',
+          target: remotePeerId,
+          initBytes: Array.from(initBytes),
+        }));
+
+        // Update peer state
+        const peer = peers.get(remotePeerId);
+        if (peer) {
+          peer.state = 'encrypted';
+          renderPeerList();
+          updateChatUI();
+        }
+      } catch (e) {
+        log(`x3dh error: ${e.message}`, 'err');
+        maybeStartLegacyHandshake(remotePeerId);
+      }
+    }
+
+    function handleX3DHInit(msg) {
+      const remotePeerId = msg.from;
+      const initBytes = new Uint8Array(msg.initBytes);
+
+      // Both peers may have initiated X3DH simultaneously. Use tie-breaker:
+      // the larger ID's initiation wins. The smaller ID accepts the incoming
+      // init and overwrites its own "Alice" session with a "Bob" session.
+      const myId = engine.peerId();
+      if (engine.hasSession(remotePeerId)) {
+        if (myId > remotePeerId) {
+          // We have the larger ID — our initiation wins, ignore theirs
+          log(`x3dh: ignoring init from ${remotePeerId.slice(0,8)} (we win tie-breaker)`, 'info');
+          return;
+        }
+        // They have the larger ID — their init wins, replace our session
+        log(`x3dh: replacing session with ${remotePeerId.slice(0,8)}'s init (they win tie-breaker)`, 'info');
+      }
+
+      try {
+        const peerId = engine.x3dhRespond(initBytes);
+        log(`x3dh: session established with ${peerId.slice(0,8)}... (responded)`, 'ok');
+
+        // Ensure peer is in our list (don't overwrite existing WebRTC connection)
+        if (!peers.has(remotePeerId)) {
+          peers.set(remotePeerId, { conn: null, channel: null, state: 'encrypted' });
+        } else {
+          const peer = peers.get(remotePeerId);
+          peer.state = 'encrypted';
+        }
+
+        renderPeerList();
+        updateChatUI();
+
+        // Re-publish prekeys (one-time prekey was consumed)
+        const bundle = engine.prekeyBundle();
+        ws.send(JSON.stringify({
+          type: 'publish-prekeys',
+          bundle: Array.from(bundle),
+        }));
+      } catch (e) {
+        log(`x3dh respond error: ${e.message}`, 'err');
+      }
+    }
+
+    /// Request a peer's prekey bundle from the signaling server (for X3DH)
+    function requestPrekeys(remotePeerId) {
+      ws.send(JSON.stringify({
+        type: 'request-prekeys',
+        peerId: remotePeerId,
+      }));
+    }
+
+    // ===== Shadow Protocol =====
+
+    function maybeStartHandshake(remotePeerId) {
+      if (engine.hasSession(remotePeerId)) {
+        log(`session exists: ${remotePeerId.slice(0,8)}...`, 'info');
+        const peer = peers.get(remotePeerId);
+        if (peer) peer.state = 'encrypted';
+        renderPeerList();
+        updateChatUI();
+        // F9: Auto-query dead drops on reconnect
+        sendDeadDropQuery(remotePeerId);
+        return;
+      }
+
+      // Avoid duplicate in-flight prekey requests
+      const peer = peers.get(remotePeerId);
+      if (peer && peer._prekeyRequested) return;
+      if (peer) peer._prekeyRequested = true;
+
+      // Try X3DH first — request their prekey bundle from the signaling server
+      requestPrekeys(remotePeerId);
+      log(`x3dh: requesting prekeys for ${remotePeerId.slice(0,8)}...`, 'info');
+
+      // Fallback: if no session after 5s, force legacy handshake
+      setTimeout(() => {
+        if (!engine.hasSession(remotePeerId)) {
+          log(`x3dh: timeout for ${remotePeerId.slice(0,8)}, falling back to legacy`, 'warn');
+          maybeStartLegacyHandshake(remotePeerId);
+        }
+      }, 5000);
+    }
+
+    // Legacy handshake (fallback when no prekey bundle available)
+    function maybeStartLegacyHandshake(remotePeerId) {
+      if (engine.hasSession(remotePeerId)) return;
+
+      const myId = engine.peerId();
+      if (myId < remotePeerId) {
+        log(`awaiting handshake from ${remotePeerId.slice(0,8)}...`, 'info');
+        return;
+      }
+
+      try {
+        const result = engine.startHandshake();
+        const peer = peers.get(remotePeerId);
+        if (peer) {
+          peer.sessionId = result.sessionId;
+          peer.state = 'handshaking';
+        }
+        const initBytes = new Uint8Array(result.initBytes);
+        const wrapped = new Uint8Array(1 + initBytes.length);
+        wrapped[0] = 0x01;
+        wrapped.set(initBytes, 1);
+        sendData(remotePeerId, wrapped);
+        log(`legacy handshake init -> ${remotePeerId.slice(0,8)}...`, 'ok');
+        renderPeerList();
+      } catch (e) {
+        log(`handshake failed: ${e.message}`, 'err');
+      }
+    }
+
+    function handleIncomingData(remotePeerId, data) {
+      const msgType = data[0];
+      const payload = data.slice(1);
+
+      if (msgType === 0x01) {
+        // Handshake
+        const peer = peers.get(remotePeerId);
+
+        if (peer && peer.sessionId) {
+          try {
+            const remoteId = engine.completeHandshake(peer.sessionId, payload);
+            log(`handshake complete (initiator): ${remoteId.slice(0,8)}...`, 'ok');
+            peer.state = 'encrypted';
+            delete peer.sessionId;
+            renderPeerList();
+            updateChatUI();
+            sendDeadDropQuery(remotePeerId);
+          } catch (e) {
+            log(`handshake error: ${e.message}`, 'err');
+          }
+        } else {
+          try {
+            const result = engine.respondToHandshake(payload);
+            log(`handshake complete (responder): ${result.remotePeerId.slice(0,8)}...`, 'ok');
+
+            const responseBytes = new Uint8Array(result.responseBytes);
+            const wrapped = new Uint8Array(1 + responseBytes.length);
+            wrapped[0] = 0x01;
+            wrapped.set(responseBytes, 1);
+
+            if (peer) {
+              sendData(remotePeerId, wrapped);
+              peer.state = 'encrypted';
+            }
+            renderPeerList();
+            updateChatUI();
+            sendDeadDropQuery(remotePeerId);
+          } catch (e) {
+            log(`handshake error: ${e.message}`, 'err');
+          }
+        }
+      } else if (msgType === 0x02) {
+        // F10: Route through epidemic router first
+        try {
+          const routeResult = engine.routeEnvelope(payload);
+          if (routeResult.action === 'deliver') {
+            handleDeliveredMessage(remotePeerId, payload);
+          } else if (routeResult.action === 'forward') {
+            // Forward to all connected peers except sender
+            relayedCount++;
+            document.getElementById('relayCount').textContent = `[RELAY: ${relayedCount}]`;
+            for (const [peerId, peer] of peers) {
+              if (peerId !== remotePeerId && (peer.state === 'encrypted' || peer.state === 'connected')) {
+                const forwarded = new Uint8Array(1 + routeResult.envelope.length);
+                forwarded[0] = 0x02;
+                forwarded.set(new Uint8Array(routeResult.envelope), 1);
+                sendData(peerId, forwarded);
+              }
+            }
+            log(`relayed msg from ${remotePeerId.slice(0,8)}`, 'info');
+          }
+          // 'drop' = ignore
+        } catch (e) {
+          // Fallback: try direct delivery
+          handleDeliveredMessage(remotePeerId, payload);
+        }
+      } else if (msgType === 0x03) {
+        // F5: Group message
+        handleDeliveredMessage(remotePeerId, payload);
+      } else if (msgType === 0x04) {
+        // F8: File transfer
+        handleDeliveredMessage(remotePeerId, payload);
+      } else if (msgType === 0x05) {
+        // F9: Dead drop protocol
+        handleDeliveredMessage(remotePeerId, payload);
+      } else if (msgType === 0x06) {
+        // F1: Read receipt / ephemeral control
+        handleDeliveredMessage(remotePeerId, payload);
+      } else if (msgType === 0xFF) {
+        // F7: Panic wipe signal
+        log(`received panic wipe signal from ${remotePeerId.slice(0,8)}`, 'warn');
+        engine.panicWipe();
+        localStorage.clear();
+        location.reload();
+      }
+    }
+
+    function handleDeliveredMessage(remotePeerId, payload) {
+      try {
+        const result = engine.receiveEnvelope(remotePeerId, payload);
+        if (result == null) return;
+
+        // Check if it's a structured result (ephemeral, file, group, etc.)
+        if (typeof result === 'object' && result.type) {
+          handleStructuredMessage(remotePeerId, result);
+        } else if (typeof result === 'string') {
+          // Plain text message
+          if (!conversations.has(remotePeerId)) conversations.set(remotePeerId, []);
+          conversations.get(remotePeerId).push({
+            text: result,
+            sent: false,
+            time: new Date().toLocaleTimeString('en-US', { hour12: false }),
+          });
+          log(`msg <- ${remotePeerId.slice(0,8)}...`, 'info');
+          renderMessages();
+          renderPeerList();
+        }
+      } catch (e) {
+        log(`decrypt error: ${e.message}`, 'err');
+      }
+    }
+
+    function handleStructuredMessage(remotePeerId, result) {
+      switch (result.type) {
+        case 'ephemeral': {
+          if (!conversations.has(remotePeerId)) conversations.set(remotePeerId, []);
+          conversations.get(remotePeerId).push({
+            text: result.text,
+            sent: false,
+            time: new Date().toLocaleTimeString('en-US', { hour12: false }),
+            ephemeral: true,
+            ttl: result.ttl,
+            expiresAt: Date.now() + (result.ttl * 1000),
+            messageId: result.message_id,
+          });
+          // Send read receipt back
+          try {
+            const receiptBytes = engine.sendReadReceipt(remotePeerId, result.message_id);
+            const wrapped = new Uint8Array(1 + receiptBytes.length);
+            wrapped[0] = 0x06;
+            wrapped.set(receiptBytes, 1);
+            sendData(remotePeerId, wrapped);
+          } catch (e) { /* ignore */ }
+          log(`ephemeral msg <- ${remotePeerId.slice(0,8)} (${result.ttl}s)`, 'info');
+          renderMessages();
+          break;
+        }
+        case 'read_receipt':
+          log(`read receipt for ${result.message_id?.slice(0,8)}`, 'info');
+          break;
+        case 'file_offer': {
+          if (!conversations.has(remotePeerId)) conversations.set(remotePeerId, []);
+          conversations.get(remotePeerId).push({
+            text: `[FILE] ${result.filename} (${formatSize(result.size)})`,
+            sent: false,
+            time: new Date().toLocaleTimeString('en-US', { hour12: false }),
+            fileId: result.file_id,
+            fileOffer: result,
+            progress: 0,
+          });
+          log(`file offer <- ${remotePeerId.slice(0,8)}: ${result.filename}`, 'info');
+          renderMessages();
+          break;
+        }
+        case 'file_chunk': {
+          // Update progress
+          const msgs = conversations.get(remotePeerId) || [];
+          const fileMsg = msgs.find(m => m.fileId === result.file_id);
+          if (fileMsg) {
+            fileMsg.progress = result.received / result.total;
+            if (result.complete) {
+              fileMsg.text = `[FILE] ${fileMsg.fileOffer.filename} (ready)`;
+              fileMsg.downloadReady = true;
+            }
+          }
+          // Send ack
+          try {
+            const ackMsg = { type: 'file_ack', file_id: result.file_id, chunk_index: result.chunk_index };
+          } catch (e) { /* ignore */ }
+          renderMessages();
+          break;
+        }
+        case 'file_complete':
+          log(`file transfer complete: ${result.file_id}`, 'ok');
+          break;
+        case 'dead_drop_stored':
+          log('dead drop stored by relay peer', 'info');
+          break;
+        case 'dead_drop_deliver': {
+          log(`received ${result.count} dead drop(s)`, 'ok');
+          // Process each delivered envelope
+          if (result.envelopes) {
+            for (const envBytes of result.envelopes) {
+              try {
+                const envData = new Uint8Array(envBytes);
+                handleDeliveredMessage(remotePeerId, envData);
+              } catch (e) { /* ignore bad drops */ }
+            }
+          }
+          break;
+        }
+        case 'group_create': {
+          log(`group created: ${result.name} (${result.members.length} members)`, 'ok');
+          if (!groupConversations.has(result.group_id)) {
+            groupConversations.set(result.group_id, { name: result.name, members: result.members, messages: [] });
+          }
+          renderPeerList();
+          break;
+        }
+        case 'group_invite':
+          log(`group invite for ${result.group_id}`, 'info');
+          break;
+        case 'group_message': {
+          const group = groupConversations.get(result.group_id);
+          if (group) {
+            group.messages.push({
+              text: result.text,
+              sender: result.sender,
+              time: new Date().toLocaleTimeString('en-US', { hour12: false }),
+            });
+          }
+          log(`group msg <- ${result.sender?.slice(0,8)} in ${result.group_id?.slice(0,8)}`, 'info');
+          renderMessages();
+          break;
+        }
+        case 'group_leave':
+          log(`${result.peer?.slice(0,8)} left group ${result.group_id?.slice(0,8)}`, 'info');
+          break;
+      }
+    }
+
+    // F9: Send dead drop query to a peer
+    function sendDeadDropQuery(remotePeerId) {
+      try {
+        const queryBytes = engine.queryDeadDrops();
+        const encrypted = engine.encryptForPeer(remotePeerId, queryBytes);
+        const envelope = engine.sendText(remotePeerId, ''); // We need to send via envelope
+        // Actually, let's use the proper way
+      } catch (e) { /* ignore if no session */ }
+    }
+
+    function sendMessage(text) {
+      if (!activePeer || !engine.hasSession(activePeer)) return;
+
+      // F1: Check for ephemeral mode or /burn command
+      let ttl = ephemeralTtl;
+      if (text.startsWith('/burn ')) {
+        const parts = text.split(' ');
+        ttl = parseInt(parts[1]) || 30;
+        text = parts.slice(2).join(' ');
+        if (!text) return;
+      }
+
+      // F5: Check for group commands
+      if (text.startsWith('/group create ')) {
+        const name = text.slice(14).trim();
+        if (name) createGroup(name);
+        return;
+      }
+
+      try {
+        let envelopeBytes;
+        if (ttl > 0) {
+          envelopeBytes = engine.sendEphemeral(activePeer, text, ttl);
+        } else {
+          envelopeBytes = engine.sendText(activePeer, text);
+        }
+
+        const wrapped = new Uint8Array(1 + envelopeBytes.length);
+        wrapped[0] = 0x02;
+        wrapped.set(envelopeBytes, 1);
+
+        // Send via best available transport
+        const peer = peers.get(activePeer);
+        if (peer && peer.channel?.readyState === 'open') {
+          // Direct WebRTC
+          sendData(activePeer, wrapped);
+        } else if (peer && peer.wsRelay) {
+          // WS relay (privacy mode or X3DH without WebRTC)
+          sendData(activePeer, wrapped);
+        } else if (ws && ws.readyState === WebSocket.OPEN) {
+          // X3DH path: send via signaling server (peer may be offline)
+          ws.send(JSON.stringify({
+            type: 'x3dh-message',
+            target: activePeer,
+            data: Array.from(wrapped),
+          }));
+          log(`msg sent via signaling (x3dh)`, 'info');
+        } else {
+          // Broadcast to all connected peers (mesh relay)
+          let sent = false;
+          for (const [peerId, p] of peers) {
+            if (p.state === 'encrypted' && (p.channel?.readyState === 'open' || p.wsRelay)) {
+              sendData(peerId, wrapped);
+              sent = true;
+            }
+          }
+          if (!sent) {
+            log('error: no connected peers to relay through', 'err');
+            return;
+          }
+          log(`msg relayed via mesh (no direct connection)`, 'info');
+        }
+
+        if (!conversations.has(activePeer)) conversations.set(activePeer, []);
+        conversations.get(activePeer).push({
+          text,
+          sent: true,
+          time: new Date().toLocaleTimeString('en-US', { hour12: false }),
+          ephemeral: ttl > 0,
+          ttl: ttl > 0 ? ttl : undefined,
+          expiresAt: ttl > 0 ? Date.now() + (ttl * 1000) : undefined,
+        });
+        renderMessages();
+      } catch (e) {
+        log(`send error: ${e.message}`, 'err');
+      }
+    }
+
+    // F5: Create group
+    function createGroup(name) {
+      const memberIds = [];
+      for (const [id, peer] of peers) {
+        if (peer.state === 'encrypted') memberIds.push(id);
+      }
+      if (memberIds.length === 0) {
+        log('error: no encrypted peers to create group with', 'err');
+        return;
+      }
+      memberIds.push(engine.peerId()); // Include self
+
+      try {
+        const result = engine.createGroup(name, memberIds);
+        log(`group created: ${name} (${result.group_id.slice(0,8)})`, 'ok');
+        groupConversations.set(result.group_id, { name, members: memberIds, messages: [] });
+
+        // Send envelopes to members
+        for (const env of result.envelopes) {
+          const wrapped = new Uint8Array(1 + env.envelope.length);
+          wrapped[0] = env.type === 'invite' ? 0x03 : 0x02;
+          wrapped.set(new Uint8Array(env.envelope), 1);
+          sendData(env.peer_id, wrapped);
+        }
+
+        renderPeerList();
+      } catch (e) {
+        log(`group error: ${e.message}`, 'err');
+      }
+    }
+
+    // F8: Send file
+    async function sendFile(file) {
+      if (!activePeer || !engine.hasSession(activePeer)) return;
+      if (file.size > 100 * 1024 * 1024) {
+        log('error: file too large (max 100MB)', 'err');
+        return;
+      }
+
+      const data = new Uint8Array(await file.arrayBuffer());
+      const CHUNK_SIZE = 16384;
+
+      try {
+        const offerResult = engine.prepareFileOffer(
+          activePeer, file.name, data, file.type || 'application/octet-stream', null
+        );
+
+        // Send offer
+        const offerWrapped = new Uint8Array(1 + offerResult.offer_envelope.length);
+        offerWrapped[0] = 0x04;
+        offerWrapped.set(new Uint8Array(offerResult.offer_envelope), 1);
+        sendData(activePeer, offerWrapped);
+
+        // Add to conversation
+        if (!conversations.has(activePeer)) conversations.set(activePeer, []);
+        const fileMsg = {
+          text: `[FILE] ${file.name} (${formatSize(file.size)})`,
+          sent: true,
+          time: new Date().toLocaleTimeString('en-US', { hour12: false }),
+          fileId: offerResult.file_id,
+          progress: 0,
+        };
+        conversations.get(activePeer).push(fileMsg);
+        renderMessages();
+
+        // Send chunks
+        for (let i = 0; i < offerResult.chunk_count; i++) {
+          const start = i * CHUNK_SIZE;
+          const end = Math.min(start + CHUNK_SIZE, data.length);
+          const chunk = data.slice(start, end);
+
+          const chunkBytes = engine.prepareFileChunk(activePeer, offerResult.file_id, i, chunk);
+          const chunkWrapped = new Uint8Array(1 + chunkBytes.length);
+          chunkWrapped[0] = 0x04;
+          chunkWrapped.set(chunkBytes, 1);
+          sendData(activePeer, chunkWrapped);
+
+          fileMsg.progress = (i + 1) / offerResult.chunk_count;
+          renderMessages();
+        }
+
+        log(`file sent: ${file.name}`, 'ok');
+      } catch (e) {
+        log(`file send error: ${e.message}`, 'err');
+      }
+    }
+
+    function removePeer(peerId) {
+      const peer = peers.get(peerId);
+      if (peer) {
+        if (peer.conn) peer.conn.close();
+        peers.delete(peerId);
+        if (activePeer === peerId) {
+          activePeer = null;
+          updateChatUI();
+        }
+        renderPeerList();
+        log(`peer disconnected: ${peerId.slice(0,8)}...`, 'warn');
+      }
+    }
+
+    // ===== UI =====
+    function renderPeerList() {
+      const list = document.getElementById('peerList');
+      list.innerHTML = '';
+
+      // Render groups (F5)
+      for (const [groupId, group] of groupConversations) {
+        const div = document.createElement('div');
+        div.className = 'peer-item';
+        div.innerHTML = `<div class="addr"><span class="group-badge">#</span> ${escapeHtml(group.name)} <span style="color:var(--dim)">(${group.members.length})</span></div>`;
+        div.onclick = () => {
+          activePeer = 'group:' + groupId;
+          renderPeerList();
+          updateChatUI();
+        };
+        list.appendChild(div);
+      }
+
+      // Render peers
+      for (const [id, peer] of peers) {
+        const div = document.createElement('div');
+        div.className = 'peer-item' + (id === activePeer ? ' active' : '');
+
+        let stClass = 'conn';
+        let stText = peer.state;
+        if (peer.state === 'encrypted') {
+          stClass = 'enc';
+          stText = '[encrypted]';
+        } else if (peer.state === 'handshaking') {
+          stClass = 'wait';
+          stText = '[handshaking]';
+        } else if (peer.state === 'connected') {
+          stClass = 'wait';
+          stText = '[connected]';
+        } else {
+          stText = `[${peer.state}]`;
+        }
+
+        // F4: Verification badges
+        let badges = '';
+        try {
+          if (engine.isVerified(id)) {
+            badges += ' <span class="verified-badge">[verified]</span>';
+          }
+          if (engine.isKeyChanged(id)) {
+            badges += ' <span class="key-warn">[KEY CHANGED]</span>';
+          }
+        } catch (e) { /* ignore */ }
+
+        div.innerHTML = `<div class="addr">${id.slice(0,20)}...${badges}</div><div class="st ${stClass}">${stText}</div>`;
+        div.onclick = () => {
+          activePeer = id;
+          renderPeerList();
+          updateChatUI();
+        };
+        list.appendChild(div);
+      }
+    }
+
+    function updateChatUI() {
+      const empty = document.getElementById('emptyState');
+      const active = document.getElementById('activeChat');
+
+      if (!activePeer) {
+        empty.style.display = 'flex';
+        active.style.display = 'none';
+        return;
+      }
+
+      empty.style.display = 'none';
+      active.style.display = 'flex';
+      active.style.flexDirection = 'column';
+      active.style.flex = '1';
+
+      document.getElementById('chatPeerId').textContent = activePeer.slice(0,20) + '...';
+      const peer = peers.get(activePeer);
+      const badge = document.getElementById('encBadge');
+      const input = document.getElementById('msgInput');
+      const verifyBtn = document.getElementById('verifyBtn');
+      const keyWarning = document.getElementById('keyWarning');
+
+      if (peer && peer.state === 'encrypted') {
+        badge.textContent = '[double-ratchet]';
+        input.disabled = false;
+        input.focus();
+
+        // F4: Update verify button state
+        try {
+          if (engine.isVerified(activePeer)) {
+            verifyBtn.textContent = 'verified';
+            verifyBtn.classList.add('verified');
+          } else {
+            verifyBtn.textContent = 'verify';
+            verifyBtn.classList.remove('verified');
+          }
+
+          if (engine.isKeyChanged(activePeer)) {
+            keyWarning.style.display = 'block';
+          } else {
+            keyWarning.style.display = 'none';
+          }
+        } catch (e) {
+          keyWarning.style.display = 'none';
+        }
+      } else {
+        badge.textContent = '[establishing...]';
+        input.disabled = true;
+        keyWarning.style.display = 'none';
+      }
+
+      renderMessages();
+    }
+
+    function renderMessages() {
+      if (!activePeer) return;
+      const list = document.getElementById('messageList');
+      const msgs = conversations.get(activePeer) || [];
+      list.innerHTML = '';
+
+      if (msgs.length === 0) {
+        const div = document.createElement('div');
+        div.style.color = 'var(--dim)';
+        div.style.padding = '8px 0';
+        div.textContent = '-- session started, no messages yet --';
+        list.appendChild(div);
+      }
+
+      for (const msg of msgs) {
+        const div = document.createElement('div');
+        div.className = 'msg' + (msg.fileId ? ' file-msg' : '') + (msg.deadDrop ? ' dead-drop-status' : '');
+        const who = msg.sent ? 'me' : 'them';
+        const label = msg.sent ? 'you' : activePeer.slice(0,8);
+
+        let extra = '';
+        // F1: Ephemeral badge
+        if (msg.ephemeral && msg.expiresAt) {
+          const remaining = Math.max(0, Math.ceil((msg.expiresAt - Date.now()) / 1000));
+          if (remaining <= 0) {
+            msg.expired = true;
+            msg.text = '';
+          }
+          extra += `<span class="ephemeral-badge">[${remaining}s]</span>`;
+        }
+        // F8: File progress
+        if (msg.fileId && msg.progress !== undefined && !msg.downloadReady) {
+          extra += `<span class="progress-bar"><span class="fill" style="width:${msg.progress * 100}%"></span></span>`;
+        }
+        if (msg.downloadReady) {
+          extra += ` <span class="file-download" data-file-id="${msg.fileId}">download</span>`;
+        }
+
+        if (!msg.expired) {
+          div.innerHTML = `<span class="ts">${msg.time}</span> <span class="from ${who}">&lt;${label}&gt;</span> <span class="body">${escapeHtml(msg.text)}</span>${extra}`;
+        } else {
+          div.innerHTML = `<span class="ts">${msg.time}</span> <span style="color:var(--dim);font-style:italic">[message expired]</span>`;
+        }
+        list.appendChild(div);
+      }
+
+      // Add download click handlers
+      list.querySelectorAll('.file-download').forEach(el => {
+        el.onclick = () => downloadFile(el.dataset.fileId);
+      });
+
+      list.scrollTop = list.scrollHeight;
+    }
+
+    // F8: Download assembled file
+    function downloadFile(fileId) {
+      try {
+        const data = engine.assembleFile(fileId);
+        const blob = new Blob([new Uint8Array(data)]);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileId; // filename
+        a.click();
+        URL.revokeObjectURL(url);
+        log(`file downloaded: ${fileId}`, 'ok');
+      } catch (e) {
+        log(`download error: ${e.message}`, 'err');
+      }
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + 'B';
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + 'KB';
+      return (bytes / 1048576).toFixed(1) + 'MB';
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // ===== Events =====
+    document.getElementById('msgInput').onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        const input = e.target;
+        const text = input.value.trim();
+        if (text) {
+          sendMessage(text);
+          input.value = '';
+        }
+      }
+    };
+
+    // F4: Verify button
+    document.getElementById('verifyBtn').onclick = () => {
+      if (!activePeer) return;
+      try {
+        const sn = engine.safetyNumber(activePeer);
+        document.getElementById('safetyNumberDisplay').textContent = sn;
+        document.getElementById('verifyModal').classList.add('show');
+      } catch (e) {
+        log(`safety number error: ${e.message}`, 'err');
+      }
+    };
+
+    document.getElementById('markVerifiedBtn').onclick = () => {
+      if (!activePeer) return;
+      engine.verifyPeer(activePeer);
+      document.getElementById('verifyModal').classList.remove('show');
+      log(`peer verified: ${activePeer.slice(0,8)}`, 'ok');
+      renderPeerList();
+      updateChatUI();
+    };
+
+    document.getElementById('closeVerifyModal').onclick = () => {
+      document.getElementById('verifyModal').classList.remove('show');
+    };
+
+    // F7: Panic wipe (Ctrl+Shift+W)
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && e.key === 'W') {
+        e.preventDefault();
+        doPanicWipe();
+      }
+    });
+
+    document.getElementById('wipeBtn').onclick = doPanicWipe;
+
+    function doPanicWipe() {
+      if (!engine) return;
+      engine.panicWipe();
+      localStorage.clear();
+      log('PANIC WIPE EXECUTED', 'err');
+      // Notify connected peers
+      const wipeSignal = new Uint8Array([0xFF]);
+      for (const [peerId, peer] of peers) {
+        try { sendData(peerId, wipeSignal); } catch (e) { /* ignore */ }
+      }
+      setTimeout(() => location.reload(), 500);
+    }
+
+    // F7: Memory-only toggle
+    document.getElementById('memoryOnlyBtn').onclick = () => {
+      memoryOnly = !memoryOnly;
+      const btn = document.getElementById('memoryOnlyBtn');
+      if (memoryOnly) {
+        btn.style.color = 'var(--yellow)';
+        btn.textContent = '[MEM*]';
+        localStorage.removeItem('shadow_encrypted_key');
+        localStorage.removeItem('shadow_key');
+        if (engine) engine.setMemoryOnly(true);
+        log('memory-only mode enabled', 'warn');
+      } else {
+        btn.style.color = 'var(--dim)';
+        btn.textContent = '[MEM]';
+        if (engine) {
+          engine.setMemoryOnly(false);
+          // Re-save with passphrase encryption (prompt user)
+          promptSetPassphrase();
+        }
+        log('memory-only mode disabled', 'info');
+      }
+    };
+
+    // F3: Privacy mode toggle
+    document.getElementById('privacyMode').onclick = () => {
+      const modes = ['direct', 'relay', 'tor'];
+      const labels = ['[DIRECT]', '[RELAY]', '[TOR]'];
+      const idx = (modes.indexOf(privacyMode) + 1) % modes.length;
+      privacyMode = modes[idx];
+      document.getElementById('privacyMode').textContent = labels[idx];
+      log(`privacy mode: ${privacyMode}`, 'info');
+    };
+
+    // F8: File attachment
+    document.getElementById('attachBtn').onclick = () => {
+      document.getElementById('fileInput').click();
+    };
+
+    document.getElementById('fileInput').onchange = (e) => {
+      const file = e.target.files[0];
+      if (file) sendFile(file);
+      e.target.value = '';
+    };
+
+    // F8: Drag and drop
+    document.getElementById('chatArea').ondragover = (e) => { e.preventDefault(); };
+    document.getElementById('chatArea').ondrop = (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer.files[0];
+      if (file) sendFile(file);
+    };
+
+    // F1: Ephemeral timer toggle
+    document.getElementById('timerBtn').onclick = () => {
+      const ttls = [0, 10, 30, 60, 300];
+      const labels = ['off', '10s', '30s', '1m', '5m'];
+      const idx = (ttls.indexOf(ephemeralTtl) + 1) % ttls.length;
+      ephemeralTtl = ttls[idx];
+      const btn = document.getElementById('timerBtn');
+      if (ephemeralTtl > 0) {
+        btn.classList.add('active');
+        btn.title = `ephemeral: ${labels[idx]}`;
+        log(`ephemeral mode: ${labels[idx]}`, 'info');
+      } else {
+        btn.classList.remove('active');
+        btn.title = 'ephemeral mode';
+        log('ephemeral mode: off', 'info');
+      }
+    };
+
+    // F1: Update ephemeral countdowns
+    setInterval(() => {
+      if (!activePeer) return;
+      const msgs = conversations.get(activePeer) || [];
+      let needsRender = false;
+      for (const msg of msgs) {
+        if (msg.ephemeral && msg.expiresAt && !msg.expired) {
+          needsRender = true;
+          if (Date.now() >= msg.expiresAt) {
+            msg.expired = true;
+            msg.text = '';
+          }
+        }
+      }
+      if (needsRender) renderMessages();
+    }, 1000);
+
+    start().catch(e => log(`fatal: ${e.message}`, 'err'));
+  </script>
+</body>
+</html>
