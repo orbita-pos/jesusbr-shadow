@@ -9,7 +9,8 @@
     "start": "npm run dev"
   },
   "dependencies": {
-    "ws": "^8.16.0"
+    "ws": "^8.16.0",
+    "@inariwatch/capture": "^0.10.2"
   },
   "devDependencies": {
     "concurrently": "^8.2.0",
